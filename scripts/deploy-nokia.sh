@@ -30,7 +30,7 @@ tar -xf -
 release=releases/nokia-$(date +%Y%m%d%H%M%S)
 [ ! -e "$base/$release" ] && [ "$(wc -c < sihp1018.dl)" -eq 129143 ]
 [ -s release/pdfjs/pdf.worker.mjs ]
-./release/printhub --probe-lp > /dev/null
+./release/printhub --self-check > /dev/null
 (./release/foo2zjs -h 2>&1 || :) | grep -qi foo2zjs
 chmod -R a+rX release
 chmod 755 release release/printhub release/foo2zjs

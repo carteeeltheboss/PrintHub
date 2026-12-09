@@ -31,6 +31,9 @@ func planRaster(meta rasterMetadata) (rasterPlan, error) {
 	if err := meta.Options.validate(); err != nil {
 		return rasterPlan{}, err
 	}
+	if !in(meta.Options.RenderDetail, "", "fast", "full") {
+		return rasterPlan{}, errors.New("invalid rendering detail")
+	}
 	if meta.Options.Printer != "HP1018" {
 		return rasterPlan{}, errors.New("select the HP1018 printer")
 	}

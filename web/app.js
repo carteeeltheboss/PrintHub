@@ -7,6 +7,7 @@ const submit = document.getElementById('submit');
 const result = document.getElementById('result');
 const settings = form.elements;
 const stopUpload = document.getElementById('stop-upload');
+const renderDetail = document.getElementById('render-detail');
 let uploadController;
 let rasterMode = false;
 const historyPanel = document.getElementById('history');
@@ -120,6 +121,7 @@ function historyEntry(job) {
     Resolution: options.resolution,
     'Fit to paper': options.fit ? 'Yes' : 'No'
   };
+  if (options.renderDetail) fields.Rendering = options.renderDetail === 'full' ? 'Full detail' : 'Fast';
   if (options.sides !== 'single') fields['Back-side order'] = options.backOrder;
   if (job.cupsJob) fields['CUPS job'] = job.cupsJob;
   if (job.status !== 'finished') fields.Result = job.message;
@@ -158,6 +160,7 @@ async function refresh() {
   try {
     const status = await request('/api/status');
     rasterMode = Boolean(status.raster);
+    renderDetail.hidden = !rasterMode;
     printerBusy = rasterMode && status.jobs.some(job => !ended.has(job.status));
     printer = status.printers.find(item => item.hp1018) || status.printers[0];
     printerStatus.textContent = printer
@@ -208,6 +211,7 @@ form.addEventListener('submit', async event => {
   try {
     let body;
     if (rasterMode) {
+      options.renderDetail = fields.get('renderDetail');
       const renderer = await import('/nokia-render.js');
       body = await renderer.prepareRaster(fields.get('pdf'), options, controller.signal, text => { result.textContent = text; });
     } else {

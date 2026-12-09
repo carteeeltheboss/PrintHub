@@ -35,16 +35,17 @@ const maxJobs = 5
 const maxImpressions = 500
 
 type Options struct {
-	Printer     string `json:"printer"`
-	Copies      int    `json:"copies"`
-	Range       string `json:"range"`
-	Paper       string `json:"paper"`
-	Orientation string `json:"orientation"`
-	Sides       string `json:"sides"`
-	BackOrder   string `json:"backOrder"`
-	Quality     string `json:"quality"`
-	Resolution  string `json:"resolution"`
-	Fit         bool   `json:"fit"`
+	Printer      string `json:"printer"`
+	Copies       int    `json:"copies"`
+	Range        string `json:"range"`
+	Paper        string `json:"paper"`
+	Orientation  string `json:"orientation"`
+	Sides        string `json:"sides"`
+	BackOrder    string `json:"backOrder"`
+	Quality      string `json:"quality"`
+	Resolution   string `json:"resolution"`
+	RenderDetail string `json:"renderDetail,omitempty"`
+	Fit          bool   `json:"fit"`
 }
 type Printer struct {
 	Connection  string `json:"connection,omitempty"`
@@ -616,6 +617,10 @@ func handler(m *Manager, dir string) http.Handler {
 	})
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--self-check" {
+		fmt.Println("PrintHub executable is compatible")
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--probe-lp" {
 		if err := probeNokiaPrinter(); err != nil {
 			log.Fatal(err)

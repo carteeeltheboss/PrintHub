@@ -40,6 +40,8 @@ See [license notices](NOTICE.md).
 
 This backend uses the Nokia's /dev/lp0 device with the HP LaserJet 1018 (03f0:4117). It checks IEEE 1284 firmware and printer status before each pass, loading the user's firmware when the version is absent. The browser rasterizes locally using bundled PDF.js; the Nokia receives gzip-compressed monochrome rasters and encodes them with static foo2zjs. The Nokia needs BusyBox and its existing USB printer driver.
 
+Fast rendering is the Nokia default. It renders each PDF page once at up to 300 dpi and scales the monochrome bitmap to the selected printer resolution. Choose Full detail in More settings to retain native-resolution rendering. That mode uses the original lower-memory strip renderer and can take longer on image-heavy PDFs.
+
 The Nokia service binds to 192.168.1.254:8088 and accepts clients on 192.168.1.0/24. The LAN page is open without a password. It accepts one job at a time, limits PDF input to 20 MiB and compressed raster uploads to 24 MiB, and writes up to 50 terminal job records to /flash/printhub/state/history.json. Job data lives in /tmp and is cleaned after a job, or on the next service start after a crash.
 
 Build on a separate Linux machine with Go, npm, OpenSSL, and a MIPS32r2 little-endian soft-float musl cross compiler. Set FOO2ZJS_SRC to the OpenPrinting source checkout, and MIPSEL_CC to that compiler. The build pins PDF.js and checks its archive digest.

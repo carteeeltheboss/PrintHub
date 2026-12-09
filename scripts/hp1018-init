@@ -1,0 +1,27 @@
+#!/bin/sh
+# Runs as root ONLY after explicit installation. No user-supplied arguments/files.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH LC_ALL=C
+[ "$#" -eq 0 ] || exit 2
+URI='usb://HP/LaserJet%201018?serial=KP1G7B9'
+FW='/var/lib/foo2zjs/firmware/sihp1018.dl'
+USB='/usr/lib/cups/backend/usb'
+[ -x "$USB" ] && [ -r "$FW" ] || { echo 'CUPS USB backend or firmware missing' >&2; exit 1; }
+exec 9>/run/lock/printhub-hp1018.lock
+flock -w 5 9
+probe() { timeout 8 "$USB" 2>/dev/null | grep -F "direct $URI "; }
+result=$(probe) || { echo 'HP1018 not found. Attach it to WSL with usbipd and check USB/power.' >&2; exit 1; }
+case "$result" in *FWVER:*) echo 'Firmware already initialized'; exit 0;; esac
+[ "$(wc -c < "$FW")" -eq 129143 ] || { echo 'Unexpected firmware size; verify installed firmware before proceeding' >&2; exit 1; }
+# Avoid racing a job submitted outside PrintHub.
+active=$(lpstat -o HP1018) || exit 1
+[ -z "$active" ] || { echo 'CUPS queue busy' >&2; exit 1; }
+DEVICE_URI="$URI" timeout 25 "$USB" 1 root firmware 1 '' "$FW"
+for i in 1 2 3; do
+ sleep 1
+ result=$(probe) || continue
+ case "$result" in *FWVER:*) echo 'Firmware initialized'; exit 0;; esac
+done
+echo 'Firmware version not confirmed; check printer and USB attachment' >&2
+exit 1

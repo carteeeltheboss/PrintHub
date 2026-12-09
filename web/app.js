@@ -121,7 +121,9 @@ function historyEntry(job) {
     Resolution: options.resolution,
     'Fit to paper': options.fit ? 'Yes' : 'No'
   };
-  if (options.renderDetail) fields.Rendering = options.renderDetail === 'full' ? 'Full detail' : 'Fast';
+  if (options.renderDetail) fields.Rendering = {
+    quick: 'Fast (120 dpi)', fast: '300 dpi detail', full: 'Full detail'
+  }[options.renderDetail];
   if (options.sides !== 'single') fields['Back-side order'] = options.backOrder;
   if (job.cupsJob) fields['CUPS job'] = job.cupsJob;
   if (job.status !== 'finished') fields.Result = job.message;

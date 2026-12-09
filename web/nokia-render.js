@@ -6,7 +6,8 @@ GlobalWorkerOptions.workerSrc = assets + 'pdf.worker.mjs';
 const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 const verticalMargin = 96;
-const fastDPI = 300;
+const fastDPI = 120;
+const balancedDPI = 300;
 const canvasPixels = 8500000;
 
 function placement(page, layout, options) {
@@ -127,7 +128,8 @@ async function packScaled(context, layout, sourceWidth, sourceHeight, signal) {
 async function rasterizeFast(page, layout, options, signal) {
   const {Width: width, Height: height, XDPI: xdpi} = layout;
   const {viewport, transform} = placement(page, layout, options);
-  const dpi = Math.min(fastDPI, Math.sqrt(canvasPixels * xdpi * 600 / (width * height)));
+  const detailDPI = options.renderDetail === 'fast' ? balancedDPI : fastDPI;
+  const dpi = Math.min(detailDPI, Math.sqrt(canvasPixels * xdpi * 600 / (width * height)));
   const sourceWidth = Math.floor(width * dpi / xdpi);
   const sourceHeight = Math.floor(height * dpi / 600);
   const scaleX = sourceWidth / width;

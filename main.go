@@ -11,7 +11,9 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -103,6 +105,9 @@ func newManager(ctx context.Context, b Backend, historyPath string) *Manager {
 			m.jobs = jobs
 			m.historyPath = historyPath
 		}
+	}
+	if _, ok := b.(*NokiaBackend); ok {
+		m.uploads = make(chan struct{}, 1)
 	}
 	m.wg.Add(1)
 	go m.worker()
@@ -209,15 +214,20 @@ func (m *Manager) worker() {
 	}
 }
 func (m *Manager) run(j *Job) {
-	defer os.Remove(j.path)
+	defer os.RemoveAll(j.path)
 	defer j.cancel()
 	finish := func(err error) {
+		os.RemoveAll(j.path)
 		if j.ctx.Err() != nil {
 			m.update(j, "cancelled", "Cancelled; check the printer for any sheets already sent", "")
 		} else if err != nil {
 			m.update(j, "failed", err.Error(), "")
 		} else {
-			m.update(j, "finished", "All passes ended in CUPS; verify the physical output", "")
+			message := "All passes ended in CUPS; verify the physical output"
+			if _, ok := m.backend.(*NokiaBackend); ok {
+				message = "All passes sent to HP1018; verify the physical output"
+			}
+			m.update(j, "finished", message, "")
 		}
 	}
 	if j.ctx.Err() != nil {
@@ -492,6 +502,14 @@ func env(k, def string) string {
 func handler(m *Manager, dir string) http.Handler {
 	mux := http.NewServeMux()
 	web, _ := fs.Sub(assets, "web")
+	nokia, raster := m.backend.(*NokiaBackend)
+	var lan netip.Prefix
+	if raster {
+		lan = netip.MustParsePrefix(nokia.lan)
+		mux.Handle("GET /pdfjs/", http.StripPrefix("/pdfjs/", http.FileServer(http.Dir(nokia.assets))))
+		mux.HandleFunc("POST /api/raster-plan", rasterPlanHandler)
+		mux.HandleFunc("POST /api/raster-jobs", func(w http.ResponseWriter, r *http.Request) { m.submitRaster(w, r, dir) })
+	}
 	mux.Handle("GET /", http.FileServer(http.FS(web)))
 	mux.HandleFunc("GET /api/printers", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -533,11 +551,20 @@ func handler(m *Manager, dir string) http.Handler {
 			}
 			visible = append(visible, job)
 		}
+		if raster {
+			for _, job := range visible {
+				if job.Status == "printing" && len(printers) != 0 {
+					printers[0].State = "printing"
+					break
+				}
+			}
+		}
 		jsonOut(w, 200, struct {
+			Raster   bool      `json:"raster,omitempty"`
 			Printers []Printer `json:"printers"`
 			Jobs     []Job     `json:"jobs"`
 			CUPSJobs []string  `json:"cupsJobs"`
-		}{printers, visible, cupsJobs})
+		}{raster, printers, visible, cupsJobs})
 	})
 	mux.HandleFunc("GET /api/history", func(w http.ResponseWriter, r *http.Request) {
 		m.mu.Lock()
@@ -546,7 +573,9 @@ func handler(m *Manager, dir string) http.Handler {
 		jsonOut(w, 200, jobs)
 	})
 	mux.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, 200, m.list()) })
-	mux.HandleFunc("POST /api/jobs", func(w http.ResponseWriter, r *http.Request) { m.submit(w, r, dir) })
+	if !raster {
+		mux.HandleFunc("POST /api/jobs", func(w http.ResponseWriter, r *http.Request) { m.submit(w, r, dir) })
+	}
 	mux.HandleFunc("POST /api/jobs/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
 		if !in(r.PathValue("action"), "cancel", "continue") {
 			fail(w, 404, errors.New("Unknown action"))
@@ -562,7 +591,18 @@ func handler(m *Manager, dir string) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		scripts := "script-src 'self'"
+		if raster {
+			scripts += " 'wasm-unsafe-eval'"
+			peer, _, _ := net.SplitHostPort(r.RemoteAddr)
+			ip, err := netip.ParseAddr(peer)
+			if err != nil || !lan.Contains(ip.Unmap()) || r.Host != os.Getenv("PRINTHUB_ADDR") {
+				http.Error(w, "PrintHub is available on the configured LAN address", http.StatusForbidden)
+				return
+			}
+
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; "+scripts+"; style-src 'self'; worker-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method == http.MethodPost {
 			origin := r.Header.Get("Origin")
@@ -576,6 +616,12 @@ func handler(m *Manager, dir string) http.Handler {
 	})
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--probe-lp" {
+		if err := probeNokiaPrinter(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	addr := env("PRINTHUB_ADDR", "127.0.0.1:8088")
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -584,17 +630,32 @@ func main() {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	b := &CUPSBackend{helper: env("PRINTHUB_FIRMWARE_HELPER", "/usr/local/sbin/printhub-hp1018-init")}
+	cups := &CUPSBackend{helper: env("PRINTHUB_FIRMWARE_HELPER", "/usr/local/sbin/printhub-hp1018-init")}
+	var b Backend = cups
 	var historyPath string
 	if configDir, err := os.UserConfigDir(); err == nil {
 		historyPath = filepath.Join(configDir, "printhub", "history.json")
 	} else {
 		log.Printf("Job history will be kept in memory: %v", err)
 	}
+	if os.Getenv("PRINTHUB_BACKEND") == "nokia" {
+		base := env("PRINTHUB_HOME", "/flash/printhub")
+		lan := env("PRINTHUB_LAN", "192.168.1.0/24")
+		prefix, err := netip.ParsePrefix(lan)
+		host, _, addrErr := net.SplitHostPort(addr)
+		ip, ipErr := netip.ParseAddr(host)
+		if err != nil || addrErr != nil || ipErr != nil || !ip.IsPrivate() || !prefix.Contains(ip) {
+			log.Fatal("Nokia requires an explicit private bind address inside PRINTHUB_LAN")
+		}
+		b = &NokiaBackend{encoder: env("PRINTHUB_ENCODER", filepath.Join(base, "current", "foo2zjs")),
+			firmware: filepath.Join(base, "sihp1018.dl"), assets: env("PRINTHUB_PDFJS", filepath.Join(base, "current", "pdfjs")),
+			lan: lan}
+		historyPath = filepath.Join(base, "state", "history.json")
+	}
 	m := newManager(ctx, b, historyPath)
 	srv := &http.Server{Addr: addr, Handler: handler(m, dir), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 65 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	log.Printf("PrintHub: http://%s", addr)
-	if _, err := os.Stat(b.helper); err != nil {
+	if _, err := os.Stat(cups.helper); b == cups && err != nil {
 		log.Print("Automatic firmware helper not installed; existing initialized printer can still be used")
 	}
 	go func() {

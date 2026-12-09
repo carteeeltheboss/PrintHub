@@ -35,3 +35,22 @@ PrintHub listens on 127.0.0.1:8088 by default. Set PRINTHUB_ADDR to use a differ
 Run go test -race ./... from the project directory. To build for another Linux architecture, set GOARCH to the target architecture and run bash scripts/build-linux.sh. The build script produces the Go application. The target needs its own supported printing stack. The current backend uses CUPS and has been exercised on Ubuntu WSL 2.
 
 See [license notices](NOTICE.md).
+
+## Nokia G-2426G-A
+
+This backend uses the Nokia's /dev/lp0 device with the HP LaserJet 1018 (03f0:4117). It checks IEEE 1284 firmware and printer status before each pass, loading the user's firmware when the version is absent. The browser rasterizes locally using bundled PDF.js; the Nokia receives gzip-compressed monochrome rasters and encodes them with static foo2zjs. The Nokia needs BusyBox and its existing USB printer driver.
+
+The Nokia service binds to 192.168.1.254:8088 and accepts clients on 192.168.1.0/24. The LAN page is open without a password. It accepts one job at a time, limits PDF input to 20 MiB and compressed raster uploads to 24 MiB, and writes up to 50 terminal job records to /flash/printhub/state/history.json. Job data lives in /tmp and is cleaned after a job, or on the next service start after a crash.
+
+Build on a separate Linux machine with Go, npm, OpenSSL, and a MIPS32r2 little-endian soft-float musl cross compiler. Set FOO2ZJS_SRC to the OpenPrinting source checkout, and MIPSEL_CC to that compiler. The build pins PDF.js and checks its archive digest.
+
+~~~sh
+scripts/build-nokia.sh bin/nokia
+NOKIA_FIRMWARE=/var/lib/foo2zjs/firmware/sihp1018.dl scripts/deploy-nokia.sh bin/nokia
+~~~
+
+Deployment uses the active ~/.ssh/nokia.sock connection by default. The firmware comes from the operator's own WSL installation and stays outside source control. NOKIA_SOCKET, NOKIA_USER, and NOKIA_HOST configure the SSH connection. The router service address itself is specific to this deployment.
+
+On the router, run /flash/printhub/nokia-control.sh with start, stop, or status. The rollback command switches to the previous release when available. Use uninstall --purge to stop the service and remove the application, job history, and its temporary directory.
+
+The service files and job history persist in /flash. This firmware executes its startup scripts from volatile /etc/rcS.d and has no verified persistent application startup hook. After a router reboot, reconnect by SSH and run /flash/printhub/nokia-control.sh start. The deployment leaves the router's boot configuration untouched.

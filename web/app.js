@@ -6,6 +6,9 @@ const form = document.getElementById('print');
 const submit = document.getElementById('submit');
 const result = document.getElementById('result');
 const settings = form.elements;
+const stopUpload = document.getElementById('stop-upload');
+let uploadController;
+let rasterMode = false;
 const historyPanel = document.getElementById('history');
 const historyStatus = document.getElementById('history-status');
 const historyJobs = document.getElementById('history-jobs');
@@ -17,6 +20,7 @@ let previousRows;
 let printer;
 let checking = false;
 let sending = false;
+let printerBusy = false;
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -26,14 +30,14 @@ async function request(path, options) {
 }
 
 function updateButton() {
-  submit.disabled = sending || !printer || printer.connection === 'disconnected' || printer.state === 'disabled';
+  submit.disabled = sending || printerBusy || !printer || printer.connection === 'disconnected' || printer.state === 'disabled';
 }
 
 function showJobs(entries) {
   const snapshot = JSON.stringify(entries);
   if (snapshot === previousRows) return;
   previousRows = snapshot;
-  const rows = entries.map(({text, resume}) => {
+  const rows = entries.map(({text, resume, cancel}) => {
     const row = document.createElement('li');
     row.textContent = text;
     if (resume) {
@@ -58,6 +62,23 @@ function showJobs(entries) {
       });
       row.append(' ', button);
     }
+    if (cancel && !resuming.has(cancel)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Cancel';
+      button.addEventListener('click', async () => {
+        if (!window.confirm('Cancel this job? Sheets already sent may still print.')) return;
+        button.disabled = true;
+        try {
+          await request('/api/jobs/' + encodeURIComponent(cancel) + '/cancel', {method:'POST'});
+          await refresh();
+        } catch (error) {
+          result.textContent = error.message;
+          button.disabled = false;
+        }
+      });
+      row.append(' ', button);
+    }
     return row;
   });
   jobs.replaceChildren(...rows);
@@ -67,7 +88,9 @@ function jobEntry(job) {
   const id = job.cupsJob ? ' (' + job.cupsJob + ')' : '';
   const summary = job.name + ' — ' + job.status + id;
   if (job.status === 'failed') return {text: summary + ' — ' + job.message};
-  if (job.status !== 'awaiting-paper') return {text: summary};
+  if (job.status !== 'awaiting-paper') {
+    return {text: summary, cancel: !ended.has(job.status) && job.status !== 'cancelling' ? job.id : undefined};
+  }
   const back = job.options.backOrder === 'reverse' ? [...job.back].reverse() : job.back;
   const edge = job.options.sides === 'long' ? 'long' : 'short';
   const odd = job.unpaired ? ' Set aside the sheet with page ' + job.unpaired + '.' : '';
@@ -75,7 +98,7 @@ function jobEntry(job) {
     text: job.name + ' — Copy ' + job.copy + '/' + job.options.copies +
       '. Front pages: ' + job.front.join(', ') + '.' + odd +
       ' Reload for ' + edge + '-edge binding. Back pages: ' + back.join(', ') + '.',
-    resume: job.id
+    resume: job.id, cancel: job.id
   };
 }
 
@@ -134,6 +157,8 @@ async function refresh() {
   checking = true;
   try {
     const status = await request('/api/status');
+    rasterMode = Boolean(status.raster);
+    printerBusy = rasterMode && status.jobs.some(job => !ended.has(job.status));
     printer = status.printers.find(item => item.hp1018) || status.printers[0];
     printerStatus.textContent = printer
       ? [printer.description, printer.connection || 'connection unknown', printer.state].join(' · ')
@@ -164,9 +189,7 @@ form.addEventListener('submit', async event => {
   updateButton();
   result.textContent = 'Uploading…';
   const fields = new FormData(form);
-  const body = new FormData();
-  body.append('pdf', fields.get('pdf'));
-  body.append('options', JSON.stringify({
+  const options = {
     printer: printer.id,
     copies: Number(fields.get('copies')),
     range: fields.get('range'),
@@ -177,15 +200,32 @@ form.addEventListener('submit', async event => {
     quality: fields.get('quality') || 'default',
     resolution: fields.get('resolution') || 'default',
     fit: fields.has('fit')
-  }));
+  };
+  const controller = new AbortController();
+  uploadController = controller;
+  stopUpload.hidden = false;
+  const timer = setTimeout(() => controller.abort(), 5*60*1000);
   try {
-    await request('/api/jobs', {method: 'POST', body});
+    let body;
+    if (rasterMode) {
+      const renderer = await import('/nokia-render.js');
+      body = await renderer.prepareRaster(fields.get('pdf'), options, controller.signal, text => { result.textContent = text; });
+    } else {
+      body = new FormData();
+      body.append('pdf', fields.get('pdf'));
+      body.append('options', JSON.stringify(options));
+    }
+    result.textContent = 'Uploading…';
+    await request(rasterMode ? '/api/raster-jobs' : '/api/jobs', {method:'POST', body, signal:controller.signal});
     settings.pdf.value = '';
     result.textContent = 'Job accepted.';
     await refresh();
   } catch (error) {
-    result.textContent = error.message;
+    result.textContent = controller.signal.aborted ? 'Upload cancelled or timed out.' : error.message;
   } finally {
+    clearTimeout(timer);
+    uploadController = undefined;
+    stopUpload.hidden = true;
     sending = false;
     updateButton();
   }
@@ -194,6 +234,7 @@ form.addEventListener('submit', async event => {
 settings.sides.addEventListener('change', () => {
   document.getElementById('back-order').hidden = settings.sides.value === 'single';
 });
+stopUpload.addEventListener('click', () => uploadController?.abort());
 historyPanel.addEventListener('toggle', loadHistory);
 document.getElementById('refresh').addEventListener('click', refresh);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

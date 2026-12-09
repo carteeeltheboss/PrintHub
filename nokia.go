@@ -89,11 +89,15 @@ func probeNokiaPrinter() error {
 	if n < 2 || n > len(id) {
 		return errors.New("invalid USB printer device ID")
 	}
+	deviceID := string(id[2:n])
 	var status uint32
-	if err := usbIoctl(dev, 0x060b, unsafe.Pointer(&status)); err != nil {
-		return fmt.Errorf("USB printer status: %w", err)
+	// The HP1018 enumerates before its firmware can answer LPGETSTATUS.
+	if strings.Contains(deviceID, "FWVER:") {
+		if err := usbIoctl(dev, 0x060b, unsafe.Pointer(&status)); err != nil {
+			return fmt.Errorf("USB printer status: %w", err)
+		}
 	}
-	fmt.Printf("%d\n%s\n", status, id[2:n])
+	fmt.Printf("%d\n%s\n", status, deviceID)
 	return nil
 }
 
@@ -116,6 +120,25 @@ func nokiaStatus(ctx context.Context) (bool, bool, error) {
 	return strings.Contains(id, "FWVER:"), state&0x38 == 0x18, nil
 }
 
+func waitNokiaStatus(ctx context.Context, requireReady bool) (initialized, ready bool, err error) {
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			timer := time.NewTimer(time.Second)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return false, false, ctx.Err()
+			case <-timer.C:
+			}
+		}
+		initialized, ready, err = nokiaStatus(ctx)
+		if err == nil && (!requireReady || initialized && ready) {
+			break
+		}
+	}
+	return initialized, ready, err
+}
+
 func deviceWriter(ctx context.Context, input *os.File) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "sh", "-c", "exec cat > /dev/lp0")
 	cmd.Stdin = input
@@ -123,7 +146,7 @@ func deviceWriter(ctx context.Context, input *os.File) *exec.Cmd {
 }
 
 func (b *NokiaBackend) Prepare(ctx context.Context, printer string) error {
-	initialized, ready, err := nokiaStatus(ctx)
+	initialized, ready, err := waitNokiaStatus(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -153,7 +176,7 @@ func (b *NokiaBackend) Prepare(ctx context.Context, printer string) error {
 			return ctx.Err()
 		case <-timer.C:
 		}
-		initialized, ready, err = nokiaStatus(ctx)
+		initialized, ready, err = waitNokiaStatus(ctx, true)
 		if err != nil {
 			return err
 		}

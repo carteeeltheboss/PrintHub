@@ -8,6 +8,8 @@ On the Nokia, the PDF stays in the browser. The browser loads PDF.js from the No
 
 The Nokia validates the expected raster size for every page and holds the compressed pages in a temporary spool directory. On each pass it decompresses the selected pages, feeds them to the static foo2zjs encoder as PBM, and streams the resulting ZjStream to /dev/lp0. Each selected page is rendered once per submission. Copies and duplex passes reuse the uploaded bitmaps.
 
+Native jobs follow a second path into the Nokia backend. The client renders pages as Apple Raster or PWG Raster and sends them to the IPP endpoint. PrintHub converts those rasters into the same monochrome spool used by the browser route. Both routes share the queue, firmware readiness check, USB output, and persistent job history.
+
 ## Settings and rendering
 
 | Nokia mode | Browser rendering | Typical use |
@@ -79,7 +81,8 @@ In this API, quick is the 120 dpi Fast mode and fast is the original 300 dpi mod
 | [main.go](../main.go) | HTTP routes, settings validation, queue, job lifecycle, and manual duplex |
 | [cups.go](../cups.go) | CUPS integration, PDF validation, and IPP status |
 | [nokia.go](../nokia.go) | USB identity, firmware and readiness checks, PBM streaming, and the encoder process |
-| [raster.go](../raster.go) | Nokia raster planning, upload validation, and temporary spool |
+| [raster.go](../raster.go) | Nokia raster planning, browser upload validation, and temporary spool |
+| [native_ipp.go](../native_ipp.go), [native_mdns.go](../native_mdns.go), and [native_raster.go](../native_raster.go) | Native queue, Wi-Fi discovery, and Apple Raster and PWG Raster conversion |
 | [history.go](../history.go) | Bounded job history and atomic file updates |
 | [web/app.js](../web/app.js) and [web/nokia-render.js](../web/nokia-render.js) | Browser interface and PDF.js rasterization |
 | [scripts/](../scripts/) | WSL firmware helper and Nokia build, deploy, service control, and rollback |

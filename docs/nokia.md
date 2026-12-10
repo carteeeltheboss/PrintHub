@@ -83,7 +83,7 @@ The same service exposes a [native IPP queue](native-printing.md) for phones and
 3. Open Job history and check the filename, settings, and outcome. Restart the service and verify that history persists.
 4. Leave the Nokia running. Turn the printer off for 15 seconds and turn it back on. Wait for Connected, then submit a one-page PDF. PrintHub detects the missing firmware version, uploads the firmware, waits five seconds, and checks printer readiness before sending the page.
 
-The tray check confirms physical output. The service reports whether the print stream was sent to the USB device.
+The tray check confirms physical output. A finished job reports successful transfer to the USB device. Both native IPP and browser jobs share the firmware check. See [native printing and power-cycle recovery](native-printing.md#power-cycle-recovery).
 
 ## 5. Operate, upgrade, or roll back
 

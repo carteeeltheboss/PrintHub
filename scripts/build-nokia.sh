@@ -22,6 +22,11 @@ cp "$build"/package/legacy/build/pdf*.mjs "$out/pdfjs/"
 cp "$build/package/LICENSE" "$out/pdfjs/"
 cp -R "$build"/package/cmaps "$build"/package/iccs "$build"/package/standard_fonts "$build"/package/wasm "$out/pdfjs/"
 CGO_ENABLED=0 GOOS=linux GOARCH=mipsle GOMIPS=softfloat go build -trimpath -ldflags='-s -w' -o "$out/printhub" .
+mkdir -p "$out/licenses"
+for dependency in github.com/OpenPrinting/goipp github.com/miekg/dns golang.org/x/net golang.org/x/sys; do
+    dependency_dir=$(go list -m -f '{{.Dir}}' "$dependency")
+    cp "$dependency_dir/LICENSE" "$out/licenses/$(basename "$dependency").LICENSE"
+done
 "$MIPSEL_CC" -static -fno-pie -no-pie -s -Os -march=mips32r2 -msoft-float -o "$out/foo2zjs" \
     "$FOO2ZJS_SRC/foo2zjs.c" "$FOO2ZJS_SRC/jbig.c" "$FOO2ZJS_SRC/jbig_ar.c"
 cp "$FOO2ZJS_SRC/COPYING" "$out/foo2zjs-COPYING"

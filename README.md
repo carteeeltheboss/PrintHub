@@ -7,6 +7,8 @@ PrintHub is a small browser interface for printing PDFs. It supports copies, pag
 | Ubuntu or WSL 2 | The Linux host uses its existing CUPS queue | [Ubuntu and WSL setup](docs/cups.md) |
 | Nokia G-2426G-A with HP LaserJet 1018 | The browser renders pages and the Nokia sends jobs directly to the USB printer | [Nokia build and deployment](docs/nokia.md) |
 
+For the built-in Print menu on phones and laptops, see [native Wi-Fi printing](docs/native-printing.md).
+
 See [how PrintHub works](docs/architecture.md) for the data flow, print settings, rendering modes, source map, and validation results.
 
 ## Quick start with an existing CUPS queue

@@ -76,6 +76,7 @@ type Job struct {
 	Unpaired   int       `json:"unpaired,omitempty"`
 	Status     string    `json:"status"`
 	Message    string    `json:"message"`
+	NativeID   int       `json:"nativeId,omitempty"`
 	CUPSJob    string    `json:"cupsJob,omitempty"`
 	Copy       int       `json:"copy"`
 	Created    time.Time `json:"created"`
@@ -501,6 +502,10 @@ func env(k, def string) string {
 	return def
 }
 func handler(m *Manager, dir string) http.Handler {
+	return handlerWithNative(m, dir, nil)
+}
+
+func handlerWithNative(m *Manager, dir string, native *nativeIPP) http.Handler {
 	mux := http.NewServeMux()
 	web, _ := fs.Sub(assets, "web")
 	nokia, raster := m.backend.(*NokiaBackend)
@@ -508,6 +513,10 @@ func handler(m *Manager, dir string) http.Handler {
 	if raster {
 		lan = netip.MustParsePrefix(nokia.lan)
 		mux.Handle("GET /pdfjs/", http.StripPrefix("/pdfjs/", http.FileServer(http.Dir(nokia.assets))))
+		if native != nil {
+			mux.Handle("POST "+nativePath, native)
+			mux.Handle("POST "+nativePath+"/{job}", native)
+		}
 		mux.HandleFunc("POST /api/raster-plan", rasterPlanHandler)
 		mux.HandleFunc("POST /api/raster-jobs", func(w http.ResponseWriter, r *http.Request) { m.submitRaster(w, r, dir) })
 	}
@@ -599,6 +608,10 @@ func handler(m *Manager, dir string) http.Handler {
 			ip, err := netip.ParseAddr(peer)
 			allowedHost := strings.EqualFold(r.Host, nokia.address) ||
 				nokia.aliasAddress != "" && strings.EqualFold(r.Host, nokia.aliasAddress)
+			if native != nil && (r.URL.Path == nativePath || strings.HasPrefix(r.URL.Path, nativePath+"/")) {
+				_, port, _ := net.SplitHostPort(nokia.address)
+				allowedHost = allowedHost || strings.EqualFold(r.Host, net.JoinHostPort(nativeHostname, port))
+			}
 			if err != nil || !lan.Contains(ip.Unmap()) || !allowedHost {
 				http.Error(w, "PrintHub is available on the configured LAN address", http.StatusForbidden)
 				return
@@ -668,7 +681,14 @@ func main() {
 		historyPath = filepath.Join(base, "state", "history.json")
 	}
 	m := newManager(ctx, b, historyPath)
-	srv := &http.Server{Addr: addr, Handler: handler(m, dir), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 65 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	var native *nativeIPP
+	if nokia, ok := b.(*NokiaBackend); ok && env("PRINTHUB_NATIVE_IPP", "1") == "1" {
+		native = newNativeIPP(m, dir, addr)
+		if err := startPrintDiscovery(ctx, nokia, native.uuid); err != nil {
+			log.Printf("Native IPP discovery unavailable: %v", err)
+		}
+	}
+	srv := &http.Server{Addr: addr, Handler: handlerWithNative(m, dir, native), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 65 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	log.Printf("PrintHub: http://%s", addr)
 	if _, err := os.Stat(cups.helper); b == cups && err != nil {
 		log.Print("Automatic firmware helper not installed; existing initialized printer can still be used")

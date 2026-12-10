@@ -74,6 +74,8 @@ Open <http://192.168.1.254:8088> from the same LAN. PrintHub checks the client s
 
 For http://printer.lan:8088, add printer.lan with IPv4 address 192.168.1.254 in the Nokia's Network → DNS screen. The service script sets that name as its allowed alias. Clients must use the LAN DNS resolver. Port 8088 keeps PrintHub separate from the GPON portal on port 80.
 
+The same service exposes a [native IPP queue](native-printing.md) for phones and laptops.
+
 ## 4. Verify the printer and cold start
 
 1. Confirm the HP1018 shows Connected. Upload a one-page PDF and verify the sheet in the tray.

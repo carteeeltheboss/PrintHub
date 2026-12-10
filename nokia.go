@@ -20,6 +20,7 @@ import (
 
 type NokiaBackend struct {
 	encoder, firmware, assets, lan string
+	address, aliasAddress          string
 }
 
 type rasterLayout struct {

@@ -282,3 +282,26 @@ func TestCancellationAndQueue(t *testing.T) {
 	waitStatus(t, m, "0", "cancelled", 0)
 	waitStatus(t, m, "1", "printing", 1)
 }
+
+func TestNokiaLANHostAlias(t *testing.T) {
+	backend := &NokiaBackend{lan: "192.168.1.0/24", address: "192.168.1.254:8088", aliasAddress: "printer.lan:8088"}
+	h := handler(newTestManager(t, backend), t.TempDir())
+	for _, trial := range []struct {
+		host, peer string
+		want       int
+	}{
+		{"192.168.1.254:8088", "192.168.1.10:1234", http.StatusOK},
+		{"Printer.LAN:8088", "192.168.1.10:1234", http.StatusOK},
+		{"printer.lan:8088", "192.168.2.10:1234", http.StatusForbidden},
+		{"other.lan:8088", "192.168.1.10:1234", http.StatusForbidden},
+		{"printer.lan:80", "192.168.1.10:1234", http.StatusForbidden},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "http://"+trial.host+"/", nil)
+		r.RemoteAddr = trial.peer
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != trial.want {
+			t.Errorf("%s from %s: got %d, want %d", trial.host, trial.peer, w.Code, trial.want)
+		}
+	}
+}

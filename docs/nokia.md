@@ -70,7 +70,9 @@ curl -fsS http://192.168.1.254:8088/api/status
 
 The script stages the release on /flash, runs both binaries to check compatibility, and starts the service. It keeps the operator's firmware and history during upgrades. Set NOKIA_SOCKET if your master uses a different socket.
 
-Open <http://192.168.1.254:8088> from the same LAN. Use the configured IP and port directly because PrintHub checks the client subnet and HTTP Host header. Everyone on that subnet can see job names and submit prints. Leave port forwarding to this service disabled.
+Open <http://192.168.1.254:8088> from the same LAN. PrintHub checks the client subnet and accepts the configured IP or the name in PRINTHUB_HOST_ALIAS, each with port 8088. Everyone on that subnet can see job names and submit prints. Leave port forwarding to this service disabled.
+
+For http://printer.lan:8088, add printer.lan with IPv4 address 192.168.1.254 in the Nokia's Network → DNS screen. The service script sets that name as its allowed alias. Clients must use the LAN DNS resolver. Port 8088 keeps PrintHub separate from the GPON portal on port 80.
 
 ## 4. Verify the printer and cold start
 

@@ -21,6 +21,7 @@ start)
     [ -x "$exe" ]
     export PRINTHUB_BACKEND=nokia PRINTHUB_HOME="$base"
     export PRINTHUB_ADDR=192.168.1.254:8088 PRINTHUB_LAN=192.168.1.0/24
+    export PRINTHUB_HOST_ALIAS=printer.lan
     export PRINTHUB_ENCODER="${exe%/*}/foo2zjs" PRINTHUB_PDFJS="${exe%/*}/pdfjs"
     export GOMAXPROCS=1 GOMEMLIMIT=48MiB
     [ -d /tmp/printhub-nokia-spool ] || { mkdir -m 700 /tmp/printhub-nokia-spool; chown 65534:99 /tmp/printhub-nokia-spool; }

@@ -597,7 +597,9 @@ func handler(m *Manager, dir string) http.Handler {
 			scripts += " 'wasm-unsafe-eval'"
 			peer, _, _ := net.SplitHostPort(r.RemoteAddr)
 			ip, err := netip.ParseAddr(peer)
-			if err != nil || !lan.Contains(ip.Unmap()) || r.Host != os.Getenv("PRINTHUB_ADDR") {
+			allowedHost := strings.EqualFold(r.Host, nokia.address) ||
+				nokia.aliasAddress != "" && strings.EqualFold(r.Host, nokia.aliasAddress)
+			if err != nil || !lan.Contains(ip.Unmap()) || !allowedHost {
 				http.Error(w, "PrintHub is available on the configured LAN address", http.StatusForbidden)
 				return
 			}
@@ -647,14 +649,22 @@ func main() {
 		base := env("PRINTHUB_HOME", "/flash/printhub")
 		lan := env("PRINTHUB_LAN", "192.168.1.0/24")
 		prefix, err := netip.ParsePrefix(lan)
-		host, _, addrErr := net.SplitHostPort(addr)
+		host, port, addrErr := net.SplitHostPort(addr)
 		ip, ipErr := netip.ParseAddr(host)
 		if err != nil || addrErr != nil || ipErr != nil || !ip.IsPrivate() || !prefix.Contains(ip) {
 			log.Fatal("Nokia requires an explicit private bind address inside PRINTHUB_LAN")
 		}
+		var aliasAddress string
+		if alias := os.Getenv("PRINTHUB_HOST_ALIAS"); alias != "" {
+			dnsName := regexp.MustCompile("^([[:alnum:]]([[:alnum:]-]{0,61}[[:alnum:]])?\\.)+[[:alnum:]]([[:alnum:]-]{0,61}[[:alnum:]])?$")
+			if len(alias) > 253 || !dnsName.MatchString(alias) || net.ParseIP(alias) != nil {
+				log.Fatal("PRINTHUB_HOST_ALIAS must be a DNS name without a port")
+			}
+			aliasAddress = net.JoinHostPort(alias, port)
+		}
 		b = &NokiaBackend{encoder: env("PRINTHUB_ENCODER", filepath.Join(base, "current", "foo2zjs")),
 			firmware: filepath.Join(base, "sihp1018.dl"), assets: env("PRINTHUB_PDFJS", filepath.Join(base, "current", "pdfjs")),
-			lan: lan}
+			lan: lan, address: addr, aliasAddress: aliasAddress}
 		historyPath = filepath.Join(base, "state", "history.json")
 	}
 	m := newManager(ctx, b, historyPath)
